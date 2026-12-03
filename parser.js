@@ -59,7 +59,7 @@ function graph(ast,definitions={}){
  if(spec.kind==="interrupt")regionSpecs.push({type:"interruptible",label:"«interruptible»",members:[...members]});
  for(const h of spec.handlers){
  const d=Object.hasOwn(definitions,h.key)?definitions[h.key]:{};const label=typeof d==="string"?d:String(d?.label??h.key);
- const dest=build(h.body,end,c);
+ const prior=new Set(nodes.map(n=>n.id));const dest=build(h.body,end,c);const handlerMembers=nodes.filter(n=>!prior.has(n.id)).map(n=>n.id);
  if(!dest)throw Error("Handler needs a continuation or final");
  if(spec.kind==="catch"){
  const sources=members.map(get).filter(n=>n.type==="raise"&&n.label===h.key);
@@ -68,7 +68,7 @@ function graph(ast,definitions={}){
  }else{
  const event=node("accept",label,c);
  // Separate event acceptance branch; the dashed region depicts the interrupt scope.
- if(spec.kind==="interrupt")regionSpecs[regionSpecs.length-1].members.push(event);
+ if(spec.kind==="interrupt"){const r=regionSpecs.findLast(r=>r.type==="interruptible"&&r.members.includes(entry));r.members.push(event);r.exits??=[];r.exits.push(dest);r.handlerMembers??=[];r.handlerMembers.push(...handlerMembers);r.eventNodes??=[];r.eventNodes.push(event);}
  edge(event,dest,"",spec.kind==="interrupt"?{type:"interrupt"}:{});
  // An independent event node is retained without adding an invented control-flow edge.
  get(event).independent=true;
@@ -99,6 +99,10 @@ function layout(g){
  for(const e of edges)if(!e.back)ind.set(e.to,ind.get(e.to)+1);
  const q=nodes.filter(n=>!ind.get(n.id)).map(n=>n.id);
  while(q.length){const id=q.shift();for(const e of edges)if(e.from===id&&!e.back){rank.set(e.to,Math.max(rank.get(e.to),rank.get(id)+1));ind.set(e.to,ind.get(e.to)-1);if(!ind.get(e.to))q.push(e.to);}}
+ // Reserve a lower band for interrupt targets. Relax forward rank constraints afterwards.
+ for(const r of g.regionSpecs||[]){const members=r.members.filter(id=>rank.has(id));if(!members.length)continue;const first=members.filter(id=>!(r.eventNodes||[]).includes(id));const start=Math.min(...first.map(id=>rank.get(id)));for(const id of r.eventNodes||[])if(rank.has(id))rank.set(id,start);const bottom=Math.max(...members.map(id=>rank.get(id)));
+ for(const id of r.exits||[])if(rank.has(id)&&!members.includes(id))rank.set(id,Math.max(rank.get(id),bottom+1));}
+ for(let pass=0;pass<nodes.length;pass++){let changed=false;for(const e of edges)if(!e.back&&rank.get(e.to)<=rank.get(e.from)){rank.set(e.to,rank.get(e.from)+1);changed=true;}if(!changed)break;}
  const groups=new Map();for(const n of nodes){const r=rank.get(n.id);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(n);}
  // Stable left-to-right order: sort by previous layer's predecessor average where possible.
  const columns=g.lanes?.length?[...g.lanes,...(nodes.some(n=>!n.lane)?["Unassigned"]:[])]:[];
@@ -122,7 +126,8 @@ function layout(g){
  for(const [i,e] of edges.entries()){const a=byId.get(e.from),b=byId.get(e.to);const ax=ports.get(a.id+":from:"+i)??a.x,bx=ports.get(b.id+":to:"+i)??b.x;
  if(e.back){const x=30-(backNo++%3)*8;e.points=[[a.x-a.w/2,a.y],[x,a.y],[x,b.y],[b.x-b.w/2,b.y]];e.labelAt=[x+8,(a.y+b.y)/2];}
  else{const ay=a.y+a.h/2,by=b.y-b.h/2,mid=ay+(by-ay)*.48;e.points=Math.abs(ax-bx)<.5?[[ax,ay],[bx,by]]:[[ax,ay],[ax,mid],[bx,mid],[bx,by]];e.labelAt=[(ax+bx)/2+8,Math.abs(ax-bx)<.5?(ay+by)/2-6:mid-9];}}
- const regions=(g.regionSpecs||[]).map(r=>{const members=r.members.map(id=>byId.get(id)).filter(Boolean);if(!members.length)return null;const left=Math.max(4,Math.min(...members.map(n=>n.x-n.w/2))-24),top=Math.max(4,Math.min(...members.map(n=>n.y-n.h/2))-28),right=Math.max(...members.map(n=>n.x+n.w/2))+24,bottom=Math.max(...members.map(n=>n.y+n.h/2))+24;return {type:r.type,label:r.label,x:left,y:top,w:right-left,h:bottom-top};}).filter(Boolean);
+ const regions=(g.regionSpecs||[]).map(r=>{const members=r.members.map(id=>byId.get(id)).filter(Boolean);if(!members.length)return null;const left=Math.max(4,Math.min(...members.map(n=>n.x-n.w/2))-24),top=Math.max(4,Math.min(...members.map(n=>n.y-n.h/2))-28),right=Math.max(...members.map(n=>n.x+n.w/2))+24,bottom=Math.max(...members.map(n=>n.y+n.h/2))+24;return {type:r.type,label:r.label,x:left,y:top,w:right-left,h:bottom-top,members:r.members};}).filter(Boolean);
+ for(const r of regions){if(nodes.some(n=>!r.members.includes(n.id)&&n.x>r.x&&n.x<r.x+r.w&&n.y>r.y&&n.y<r.y+r.h))g.warnings.push("Region bounds contain unrelated nodes; use positioned JSON for exact geometry.");}
  return {...g,width,height,swimlanes,regions};
 }
 root.ActivityPA={parse,graph,layout,compile:(s,d)=>layout(graph(parse(s),d))};

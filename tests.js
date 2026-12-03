@@ -26,3 +26,12 @@ const acc=compile('([accept[i2:i3 . ◉]]: i1 . ◉)');assert(acc.nodes.some(n=>
 assert(globalThis.ActivityText.wrap("A long word sequence with spaces",85).length>1);
 for(const m of [intr,exc,acc])globalThis.ActivitySVG.validate(m);
 console.log("V2 tests passed.");
+
+const ir=intr.regions[0],ie=intr.edges.find(e=>e.type==="interrupt"),inside=(n,r)=>n.x>=r.x&&n.x<=r.x+r.w&&n.y>=r.y&&n.y<=r.y+r.h;
+assert(inside(intr.nodes.find(n=>n.id===ie.from),ir));
+assert(!inside(intr.nodes.find(n=>n.id===ie.to),ir));
+assert(ir.members.includes(ie.from));assert(!ir.members.includes(ie.to));
+for(const line of ActivityText.wrap("檢查所有訂單資料與付款資訊，確認庫存以及物流配送地址正確",182))assert(!/^[，。！？；：、]/u.test(line));
+const combined=compile('([swimlanes["Customer","Warehouse"]]: ([inlane["Customer"]]: i1 . C) >> ([inlane["Warehouse"]]: ((i2 . C) alt [available, else] (i3 . C)) >> fork(i4 . C,i5 . C) >> join >> (i6 . C)) >> ([inlane["Customer"]]: i7 . ◉))');
+ActivitySVG.validate(combined);assert.equal(combined.swimlanes.length,2);assert(combined.nodes.some(n=>n.type==="fork"));assert(combined.nodes.some(n=>n.type==="decision"));
+console.log("V3 regression tests passed.");

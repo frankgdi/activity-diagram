@@ -20,9 +20,19 @@ function render(svg,m){validate(m);svg.replaceChildren();svg.setAttribute("viewB
  const bg=element("g",{},svg),eg=element("g",{},svg),ng=element("g",{},svg),lg=element("g",{},svg);
  for(const l of m.swimlanes||[]){element("rect",{...base,x:l.x,y:l.y,width:l.w,height:l.h},bg);element("line",{x1:l.x,y1:l.y+36,x2:l.x+l.w,y2:l.y+36,stroke:"#000","stroke-width":1.2},bg);text(bg,l.x+l.w/2,l.y+23,l.label,{"font-weight":"bold"});}
  for(const r of m.regions||[]){element("rect",{...base,fill:"none",x:r.x,y:r.y,width:r.w,height:r.h,rx:12,"stroke-dasharray":r.type==="interruptible"?"7 5":undefined},bg);if(r.label)text(bg,r.x+10,r.y+19,r.label,{"text-anchor":"start","font-size":12});}
- for(const e of m.edges){const points=e.points.map(p=>p.join(",")).join(" ");element("polyline",{points,fill:"none",stroke:"#000","stroke-width":1.45,"stroke-linejoin":"round","marker-end":"url(#adArrow)","stroke-dasharray":e.type==="exception"?"6 4":undefined},eg);
- if(e.type==="interrupt"||e.type==="exception"){const i=Math.max(0,Math.floor(e.points.length/2)-1),a=e.points[i],b=e.points[i+1];const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;const angle=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;element("path",{d:"M -10 0 L -2 -7 L 2 7 L 10 0",transform:"translate("+x+" "+y+") rotate("+angle+")",fill:"none",stroke:"#000","stroke-width":1.6},lg);}
- if(e.label){const a=e.labelAt||[(e.points[0][0]+e.points[1][0])/2+8,(e.points[0][1]+e.points[1][1])/2-8];const t=text(lg,a[0],a[1],e.label,{"font-size":12,"paint-order":"stroke","stroke":"#fff","stroke-width":4,"stroke-linejoin":"round"});}}
+ for(const e of m.edges){
+ let pts=e.points.map(p=>[...p]);let mark=null;
+ if(e.type==="interrupt"||e.type==="exception"){
+ const candidates=[];for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len>=30)candidates.push({i,a,b,len});}
+ candidates.sort((a,b)=>b.len-a.len);let chosen=candidates[0],fraction=.5;
+ if(e.type==="interrupt"){for(const c of candidates){const {a,b}=c;for(const r of m.regions||[]){if(r.type!=="interruptible")continue;if(r.members&&(!r.members.includes(e.from)||r.members.includes(e.to)))continue;const inside=p=>p[0]>=r.x&&p[0]<=r.x+r.w&&p[1]>=r.y&&p[1]<=r.y+r.h;if(!inside(a)||inside(b))continue;
+ const dx=b[0]-a[0],dy=b[1]-a[1],cuts=[];if(dx>0)cuts.push((r.x+r.w-a[0])/dx);if(dx<0)cuts.push((r.x-a[0])/dx);if(dy>0)cuts.push((r.y+r.h-a[1])/dy);if(dy<0)cuts.push((r.y-a[1])/dy);const t=Math.min(...cuts.filter(v=>v>=0));if(t*c.len>=12&&(1-t)*c.len>=12){chosen=c;fraction=t;break;}}
+ if(fraction!==.5)break;}}
+ if(chosen){const {i,a,b,len}=chosen,ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len,x=a[0]+(b[0]-a[0])*fraction,y=a[1]+(b[1]-a[1])*fraction;const point=(u,v)=>[x+u*ux-v*uy,y+u*uy+v*ux];pts.splice(i+1,0,point(-11,0),point(-3,-6),point(3,6),point(11,0));mark={x,y,ux,uy};}
+ }
+ element("polyline",{points:pts.map(p=>p.join(",")).join(" "),fill:"none",stroke:"#000","stroke-width":1.45,"stroke-linejoin":"round","marker-end":"url(#adArrow)"},eg);
+ if(e.label){let a=e.labelAt||[(e.points[0][0]+e.points[1][0])/2+8,(e.points[0][1]+e.points[1][1])/2-8];if(mark)a=[mark.x+22,mark.y-12];text(lg,a[0],a[1],e.label,{"font-size":12,"text-anchor":mark?"start":"middle","paint-order":"stroke","stroke":"#fff","stroke-width":4,"stroke-linejoin":"round"});}
+ }
  for(const n of m.nodes){const {x,y,w,h,type}=n,l=x-w/2,r=x+w/2,t=y-h/2,b=y+h/2;const g=element("g",{"data-node":n.id},ng);const tip=element("title",{},g);tip.textContent=n.label||type;
  if(type==="initial"){element("circle",{cx:x,cy:y,r:Math.min(w,h)/2,fill:"#000"},g);}
  else if(type==="activityFinal"||type==="flowFinal"){const rad=Math.min(w,h)/2;element("circle",{...base,cx:x,cy:y,r:rad},g);if(type==="activityFinal")element("circle",{cx:x,cy:y,r:rad-4,fill:"#000"},g);else element("path",{d:"M "+(x-5)+" "+(y-5)+" L "+(x+5)+" "+(y+5)+" M "+(x+5)+" "+(y-5)+" L "+(x-5)+" "+(y+5),stroke:"#000","stroke-width":1.5},g);}

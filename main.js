@@ -38,6 +38,7 @@ samples.push(
 {title:"11 · Accept event",source:'([accept[i2:i3 . ◉]]: i1 . ◉)',defs:{i1:"Normal processing",i2:"Receive notification",i3:"Handle notification"}},
 {title:"12 · Long multilingual labels",source:"i1 . i2 . ◉",defs:{i1:"Validate customer order and verify all required shipment information",i2:"檢查所有訂單資料與付款資訊，確認庫存以及物流配送地址正確"}}
 );
+samples.push({title:"13 · Composite order workflow",source:'([swimlanes["Customer","Warehouse"]]: ([inlane["Customer"]]: i1 . C) >> ([inlane["Warehouse"]]: ((i2 . C) alt [available, else] (i3 . C)) >> fork(i4 . C,i5 . C) >> join >> (i6 . C)) >> ([inlane["Customer"]]: i7 . ◉))',defs:{i1:"Submit order",i2:"Reserve stock",i3:"Arrange restocking",i4:"Pack product",i5:"Prepare invoice",i6:"Dispatch",i7:"Receive order"}});
 let current=null,zoom=1;
 function setZoom(value){if(!current)return;zoom=Math.max(.15,Math.min(3,value));const svg=$("diagram");svg.style.width=current.width*zoom+"px";svg.style.height=current.height*zoom+"px";$("zoomValue").textContent=Math.round(zoom*100)+"%";}
 function fit(){if(!current)return;const v=$("viewport");setZoom(Math.min(1,(v.clientWidth-26)/current.width,Math.max(220,v.clientHeight-26)/current.height));}
