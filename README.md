@@ -60,3 +60,7 @@ Named swimlane dimensions and named inlane/notinlane constraints now support one
 ## V6 changes
 
 Named partition headers are now grouped across adjacent columns sharing the same membership prefix. For example, Warehouse spans its Planning and Delivery subcolumns while independent Planning cells in different roles remain separate. Header geometry is emitted as partitionHeaders and validated by the SVG renderer; column widths account for label length. Reserved object keyword is rejected in inlane/notinlane. This improves the hierarchical presentation of dimension intersections, but is not a general UML nested-partition metamodel or a two-axis grid. Object-defined partitions and complete exception semantics still require explicit modeling. 
+
+## V7 changes
+
+Loop repeat branches are ordered before exit branches when they share a rank. Return edges leave via a clear gap below the source row and use an outside margin instead of passing through neighboring action boxes. Regression tests check the standard loop return edge against unrelated node interiors. This is a targeted improvement, not general obstacle-free graph layout. User browser checks confirmed V6 examples 02, 04, 06, 07, 15 rendered and PNG export worked; example 04 exposed the return-line defect fixed here. Example 08 and remaining advanced notation require separate visual review. 

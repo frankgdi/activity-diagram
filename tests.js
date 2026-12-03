@@ -61,3 +61,16 @@ assert.equal(grouped.partitionHeaders.filter(h=>h.label==="Phase: Planning").len
 ActivitySVG.validate(grouped);
 assert.throws(()=>compile('([inlane[object]]: i1 . ◉)'));
 console.log("V6 regression tests passed.");
+
+const loop7=compile("(loop[not ready]: i1 . C) >> (i2 . ◉)");
+const back7=loop7.edges.find(e=>e.back);
+assert(back7.points.length>=5);
+function crossesInterior(a,b,n){
+ const l=n.x-n.w/2,r=n.x+n.w/2,t=n.y-n.h/2,z=n.y+n.h/2;
+ if(a[0]===b[0])return a[0]>l&&a[0]<r&&Math.max(Math.min(a[1],b[1]),t)<Math.min(Math.max(a[1],b[1]),z);
+ if(a[1]===b[1])return a[1]>t&&a[1]<z&&Math.max(Math.min(a[0],b[0]),l)<Math.min(Math.max(a[0],b[0]),r);
+ return false;
+}
+for(const n of loop7.nodes.filter(n=>n.id!==back7.from&&n.id!==back7.to))for(let i=1;i<back7.points.length;i++)assert(!crossesInterior(back7.points[i-1],back7.points[i],n));
+assert(loop7.nodes.find(n=>n.label==="i1").x<loop7.nodes.find(n=>n.label==="i2").x);
+console.log("V7 loop routing regression passed.");

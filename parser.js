@@ -85,7 +85,7 @@ function graph(ast,definitions={}){
  if(a.kind==="par"&&next&&all&&get(next)?.type!=="join"){target=node("join","",ctx);edge(target,next);}
  if(next&&(!all||a.kind==="fork")&&get(target)?.type!=="join"&&a.items.some(canContinue))throw Error("Concurrent continuation needs an explicit join (or a structured par with all branches continuing)");
  for(const b of a.items){const dest=build(b,target,ctx);if(!dest)throw Error("Empty concurrent branch requires a join or a final");edge(n,dest);}return n;}
- case "loop":{const merge=node("merge","",ctx),decision=node("decision","",ctx);edge(merge,decision);const out=next||node("flowFinal","",ctx);const condition=a.condition||"repeat";const body=build(a.body,merge,ctx);edge(decision,body,"["+condition+"]");edge(decision,out,"[else]");if(a.bounds)warnings.push("Loop bounds "+a.bounds+" displayed as a constraint; iteration counts are not executed.");get(decision).condition=a.bounds?"{loop "+a.bounds+"}":"";return merge;}
+ case "loop":{const merge=node("merge","",ctx),decision=node("decision","",ctx);edge(merge,decision);const out=next||node("flowFinal","",ctx);const condition=a.condition||"repeat";const body=build(a.body,merge,ctx);edge(decision,body,"["+condition+"]",{loopBranch:"repeat"});edge(decision,out,"[else]",{loopBranch:"exit"});if(a.bounds)warnings.push("Loop bounds "+a.bounds+" displayed as a constraint; iteration counts are not executed.");get(decision).condition=a.bounds?"{loop "+a.bounds+"}":"";return merge;}
  default:throw Error("Unknown expression "+a.kind);
  }}
  function collect(a){if(a.kind==="group"){for(const x of a.attributes)if(x.kind==="swimlanes"&&!x.names.includes("object")){if(x.dimension){const prev=dimensions.get(x.dimension)||[];dimensions.set(x.dimension,[...new Set([...prev,...x.names])]);}else for(const l of x.names)if(!lanes.includes(l))lanes.push(l);}for(const x of a.attributes)for(const h of x.handlers||[])collect(h.body);}if(a.body)collect(a.body);for(const b of a.items||[])collect(b);}
@@ -108,6 +108,7 @@ function layout(g){
  for(const id of r.exits||[])if(rank.has(id)&&!members.includes(id))rank.set(id,Math.max(rank.get(id),bottom+1));}
  for(let pass=0;pass<nodes.length;pass++){let changed=false;for(const e of edges)if(!e.back&&rank.get(e.to)<=rank.get(e.from)){rank.set(e.to,rank.get(e.from)+1);changed=true;}if(!changed)break;}
  const groups=new Map();for(const n of nodes){const r=rank.get(n.id);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(n);}
+ for(const e of edges.filter(e=>e.loopBranch==="repeat")){const exit=edges.find(x=>x.from===e.from&&x.loopBranch==="exit");const arr=groups.get(rank.get(e.to));if(exit&&arr&&rank.get(exit.to)===rank.get(e.to)){const i=arr.findIndex(n=>n.id===e.to),j=arr.findIndex(n=>n.id===exit.to);if(i>j&&j>=0)[arr[i],arr[j]]=[arr[j],arr[i]];}}
  // Stable left-to-right order: sort by previous layer's predecessor average where possible.
  for(const n of nodes){if(n.lane&&n.excluded?.includes(n.lane))throw Error("Conflicting lane constraints: "+n.lane);if(!n.lane&&n.excluded?.length){const choices=g.lanes.filter(l=>!n.excluded.includes(l));if(choices.length===1)n.lane=choices[0];else if(!choices.length)g.warnings.push("No permitted declared lane for "+(n.label||n.type));else g.warnings.push("Ambiguous lane for "+(n.label||n.type)+"; supply inlane or metadata.");}}
  const initial=nodes.find(n=>n.type==="initial");if(initial&&!initial.lane){const next=edges.find(e=>e.from===initial.id);if(next)initial.lane=byId.get(next.to)?.lane||null;}
@@ -146,7 +147,17 @@ function layout(g){
  }
  let backNo=0;
  for(const [i,e] of edges.entries()){const a=byId.get(e.from),b=byId.get(e.to);const ax=ports.get(a.id+":from:"+i)??a.x,bx=ports.get(b.id+":to:"+i)??b.x;
- if(e.back){const x=30-(backNo++%3)*8;e.points=[[a.x-a.w/2,a.y],[x,a.y],[x,b.y],[b.x-b.w/2,b.y]];e.labelAt=[x+8,(a.y+b.y)/2];}
+ if(e.back){
+ // Return along the outer margin on the source's side, using a clear horizontal channel below the source row.
+ const side=a.x>=width/2?1:-1,x=side===1?width-18-(backNo++%3)*8:18+(backNo++%3)*8;
+ const sy=Math.max(...nodes.filter(n=>Math.abs(n.y-a.y)<.01).map(n=>n.y+n.h/2))+19;
+ const ty=b.y,tx=b.x+side*b.w/2;
+ e.points=[[a.x,a.y+a.h/2],[a.x,sy],[x,sy],[x,ty],[tx,ty]];
+ // If the final horizontal run would cross a peer, enter from above via the gap instead.
+ const blocks=nodes.some(n=>n.id!==b.id&&n.id!==a.id&&ty>n.y-n.h/2&&ty<n.y+n.h/2&&Math.max(Math.min(x,tx),n.x-n.w/2)<Math.min(Math.max(x,tx),n.x+n.w/2));
+ if(blocks){const channel=Math.min(...nodes.filter(n=>Math.abs(n.y-b.y)<.01).map(n=>n.y-n.h/2))-20;e.points=[[a.x,a.y+a.h/2],[a.x,sy],[x,sy],[x,channel],[b.x,channel],[b.x,b.y-b.h/2]];}
+ e.labelAt=[side===1?x-12:x+12,(sy+ty)/2];
+ }
  else{const ap=diamondPorts.get(a.id+":from:"+i)||[ax,a.y+a.h/2],bp=diamondPorts.get(b.id+":to:"+i)||[bx,b.y-b.h/2-(e.exceptionPin?12:0)];
  const [sx,ay]=ap,[tx,by]=bp,mid=ay+(by-ay)*.48;
  e.points=Math.abs(sx-tx)<.5?[[sx,ay],[tx,by]]:[[sx,ay],[sx,mid],[tx,mid],[tx,by]];
