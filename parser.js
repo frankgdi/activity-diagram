@@ -34,7 +34,7 @@ function parse(source){
 function graph(ast,definitions={}){
  if(!definitions||typeof definitions!=="object"||Array.isArray(definitions))throw Error("Interaction definitions must be a JSON object");
  const nodes=[],edges=[],lanes=[],warnings=[],regionSpecs=[];let serial=0;
- function node(type,label="",ctx={},more={}){if(nodes.length>=500)throw Error("Model exceeds 500 nodes");const id="n"+(++serial);nodes.push({id,type,label,lane:ctx.lane??null,...more});return id;}
+ function node(type,label="",ctx={},more={}){if(nodes.length>=500)throw Error("Model exceeds 500 nodes");const id="n"+(++serial);nodes.push({id,type,label,lane:ctx.lane??null,excluded:ctx.excluded||[],...more});return id;}
  function edge(from,to,label="",more={}){if(from&&to)edges.push({from,to,label,...more});}
  const get=id=>nodes.find(n=>n.id===id);
  function canContinue(a){switch(a.kind){case "end":return ["C","©"].includes(a.value);case "action":return canContinue(a.body);case "group":return !a.attributes.some(x=>x.kind==="activityFinal")&&canContinue(a.body);case ">>":return a.items.every(canContinue);case "alt":return a.items.some(canContinue);case "par":case "fork":return a.items.every(canContinue);case "raise":return false;default:return true;}}
@@ -42,14 +42,14 @@ function graph(ast,definitions={}){
  switch(a.kind){
  case "end":if(a.value==="C"||a.value==="©")return next;return node(a.value==="0"?"flowFinal":"activityFinal","",ctx);
  case "action":{const d=Object.hasOwn(definitions,a.id)?definitions[a.id]:{};const meta=typeof d==="string"?{label:d}:d||{};const type=meta.type||"action";if(!["action","call","accept","send","object","centralBuffer","dataStore"].includes(type))throw Error("Unknown interaction type "+type);
- const lane=meta.lane??ctx.lane;if(lane&&!lanes.includes(lane))lanes.push(lane);
+ const lane=meta.lane??ctx.lane;if(lane&&ctx.excluded?.includes(lane))throw Error("Lane conflicts with notinlane: "+lane);if(lane&&!lanes.includes(lane))lanes.push(lane);
  const n=node(type,String(meta.label??a.id),{...ctx,lane},{pins:meta.pins||[]});edge(n,build(a.body,next,ctx));return n;}
  case "ref":{const n=node("call",a.label,ctx);edge(n,next);return n;}
  case "raise":return node("raise",a.label,ctx);
  case "join":{const n=node("join","",ctx,{condition:a.condition});edge(n,next);return n;}
- case "group":{let c={...ctx},end=next;for(const x of a.attributes){if(x.kind==="swimlanes"){if(x.dimension||x.names.includes("object"))throw Error("Named dimensions and object partitions require positioned JSON");for(const n of x.names)if(!lanes.includes(n))lanes.push(n);}
+ case "group":{let c={...ctx,excluded:[...(ctx.excluded||[])]},end=next;for(const x of a.attributes){if(x.kind==="swimlanes"){if(x.dimension||x.names.includes("object"))throw Error("Named dimensions and object partitions require positioned JSON");for(const n of x.names)if(!lanes.includes(n))lanes.push(n);}
  if(x.kind==="inlane"){if(x.dimension||x.names.length!==1)throw Error("Only one flat lane per group is supported");c.lane=x.names[0];if(!lanes.includes(c.lane))lanes.push(c.lane);}
- if(x.kind==="notinlane"){if(x.dimension)throw Error("Named lane dimensions require JSON");c.excluded=x.names;if(c.lane&&x.names.includes(c.lane))c.lane=null;}
+ if(x.kind==="notinlane"){if(x.dimension)throw Error("Named lane dimensions require JSON");c.excluded=[...new Set([...c.excluded,...x.names])];if(c.lane&&c.excluded.includes(c.lane))c.lane=null;}
  if(x.kind==="activityFinal")end=node("activityFinal","",c);}
  const before=new Set(nodes.map(n=>n.id));const entry=build(a.body,end,c);
  const members=nodes.filter(n=>!before.has(n.id)).map(n=>n.id);
@@ -64,7 +64,9 @@ function graph(ast,definitions={}){
  if(spec.kind==="catch"){
  const sources=members.map(get).filter(n=>n.type==="raise"&&n.label===h.key);
  if(!sources.length)throw Error("catch requires a matching raise in this static preview: "+h.key);
- for(const n of sources)edge(n.id,dest,h.key,{type:"exception"});
+ const handler=get(dest);const pinOK=["action","call","accept","send","raise"].includes(handler.type);
+ if(pinOK){handler.pins=[...(handler.pins||[]),{side:"top",offset:0,exception:true,label:h.key}];}
+ for(const n of sources)edge(n.id,dest,h.key,{type:"exception",exceptionPin:pinOK});
  }else{
  const event=node("accept",label,c);
  // Separate event acceptance branch; the dashed region depicts the interrupt scope.
@@ -86,6 +88,8 @@ function graph(ast,definitions={}){
  case "loop":{const merge=node("merge","",ctx),decision=node("decision","",ctx);edge(merge,decision);const out=next||node("flowFinal","",ctx);const condition=a.condition||"repeat";const body=build(a.body,merge,ctx);edge(decision,body,"["+condition+"]");edge(decision,out,"[else]");if(a.bounds)warnings.push("Loop bounds "+a.bounds+" displayed as a constraint; iteration counts are not executed.");get(decision).condition=a.bounds?"{loop "+a.bounds+"}":"";return merge;}
  default:throw Error("Unknown expression "+a.kind);
  }}
+ function collect(a){if(a.kind==="group"){for(const x of a.attributes)if(x.kind==="swimlanes"&&!x.dimension&&!x.names.includes("object"))for(const l of x.names)if(!lanes.includes(l))lanes.push(l);for(const x of a.attributes)for(const h of x.handlers||[])collect(h.body);}if(a.body)collect(a.body);for(const b of a.items||[])collect(b);}
+ collect(ast);
  const initial=node("initial"),entry=build(ast,null);edge(initial,entry);if(entry&&get(entry)?.lane)get(initial).lane=get(entry).lane;
  // Remove unreachable nodes (e.g. suffix after a terminating branch).
  const seen=new Set(),visit=id=>{if(seen.has(id))return;seen.add(id);for(const e of edges)if(e.from===id)visit(e.to);};visit(initial);for(const n of nodes)if(n.independent)visit(n.id);
@@ -105,6 +109,8 @@ function layout(g){
  for(let pass=0;pass<nodes.length;pass++){let changed=false;for(const e of edges)if(!e.back&&rank.get(e.to)<=rank.get(e.from)){rank.set(e.to,rank.get(e.from)+1);changed=true;}if(!changed)break;}
  const groups=new Map();for(const n of nodes){const r=rank.get(n.id);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(n);}
  // Stable left-to-right order: sort by previous layer's predecessor average where possible.
+ for(const n of nodes){if(n.lane&&n.excluded?.includes(n.lane))throw Error("Conflicting lane constraints: "+n.lane);if(!n.lane&&n.excluded?.length){const choices=g.lanes.filter(l=>!n.excluded.includes(l));if(choices.length===1)n.lane=choices[0];else if(!choices.length)g.warnings.push("No permitted declared lane for "+(n.label||n.type));else g.warnings.push("Ambiguous lane for "+(n.label||n.type)+"; supply inlane or metadata.");}}
+ const initial=nodes.find(n=>n.type==="initial");if(initial&&!initial.lane){const next=edges.find(e=>e.from===initial.id);if(next)initial.lane=byId.get(next.to)?.lane||null;}
  const columns=g.lanes?.length?[...g.lanes,...(nodes.some(n=>!n.lane)?["Unassigned"]:[])]:[];
  const laneKey=n=>n.lane||"Unassigned";
  const laneWidths=columns.map(l=>Math.max(250,...[...groups.values()].map(ns=>ns.filter(n=>laneKey(n)===l).length*230+30)));
@@ -122,10 +128,19 @@ function layout(g){
  const height=Math.max(220,y-35);for(const l of swimlanes)l.h=height-50;
  // Spread the fork/join endpoints across the bar; use simple orthogonal routes.
  const ports=new Map();for(const n of nodes){for(const dir of ["from","to"]){const arr=edges.filter(e=>e[dir]===n.id&&!e.back).sort((a,b)=>byId.get(a[dir==="from"?"to":"from"]).x-byId.get(b[dir==="from"?"to":"from"]).x);arr.forEach((e,i)=>{if(["fork","join"].includes(n.type))ports.set(e[dir]+":"+dir+":"+edges.indexOf(e),n.x+(i-(arr.length-1)/2)*Math.min(26,(n.w-12)/Math.max(1,arr.length-1)));});}}
+ const diamondPorts=new Map();
+ for(const n of nodes.filter(n=>["decision","merge"].includes(n.type))){
+ const dir=n.type==="decision"?"from":"to",other=dir==="from"?"to":"from";
+ const list=edges.filter(e=>e[dir]===n.id&&!e.back).sort((a,b)=>byId.get(a[other]).x-byId.get(b[other]).x);
+ if(list.length>1)list.forEach((e,j)=>{const t=(j+1)/(list.length+1)*2-1;const dx=t*n.w/2;const dy=(1-Math.abs(t))*n.h/2*(dir==="from"?1:-1);diamondPorts.set(e[dir]+":"+dir+":"+edges.indexOf(e),[n.x+dx,n.y+dy]);});
+ }
  let backNo=0;
  for(const [i,e] of edges.entries()){const a=byId.get(e.from),b=byId.get(e.to);const ax=ports.get(a.id+":from:"+i)??a.x,bx=ports.get(b.id+":to:"+i)??b.x;
  if(e.back){const x=30-(backNo++%3)*8;e.points=[[a.x-a.w/2,a.y],[x,a.y],[x,b.y],[b.x-b.w/2,b.y]];e.labelAt=[x+8,(a.y+b.y)/2];}
- else{const ay=a.y+a.h/2,by=b.y-b.h/2,mid=ay+(by-ay)*.48;e.points=Math.abs(ax-bx)<.5?[[ax,ay],[bx,by]]:[[ax,ay],[ax,mid],[bx,mid],[bx,by]];e.labelAt=[(ax+bx)/2+8,Math.abs(ax-bx)<.5?(ay+by)/2-6:mid-9];}}
+ else{const ap=diamondPorts.get(a.id+":from:"+i)||[ax,a.y+a.h/2],bp=diamondPorts.get(b.id+":to:"+i)||[bx,b.y-b.h/2-(e.exceptionPin?12:0)];
+ const [sx,ay]=ap,[tx,by]=bp,mid=ay+(by-ay)*.48;
+ e.points=Math.abs(sx-tx)<.5?[[sx,ay],[tx,by]]:[[sx,ay],[sx,mid],[tx,mid],[tx,by]];
+ e.labelAt=[(sx+tx)/2+8,Math.abs(sx-tx)<.5?(ay+by)/2-6:mid-9];}}
  const regions=(g.regionSpecs||[]).map(r=>{const members=r.members.map(id=>byId.get(id)).filter(Boolean);if(!members.length)return null;const left=Math.max(4,Math.min(...members.map(n=>n.x-n.w/2))-24),top=Math.max(4,Math.min(...members.map(n=>n.y-n.h/2))-28),right=Math.max(...members.map(n=>n.x+n.w/2))+24,bottom=Math.max(...members.map(n=>n.y+n.h/2))+24;return {type:r.type,label:r.label,x:left,y:top,w:right-left,h:bottom-top,members:r.members};}).filter(Boolean);
  for(const r of regions){if(nodes.some(n=>!r.members.includes(n.id)&&n.x>r.x&&n.x<r.x+r.w&&n.y>r.y&&n.y<r.y+r.h))g.warnings.push("Region bounds contain unrelated nodes; use positioned JSON for exact geometry.");}
  return {...g,width,height,swimlanes,regions};

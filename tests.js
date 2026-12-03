@@ -35,3 +35,12 @@ for(const line of ActivityText.wrap("檢查所有訂單資料與付款資訊，�
 const combined=compile('([swimlanes["Customer","Warehouse"]]: ([inlane["Customer"]]: i1 . C) >> ([inlane["Warehouse"]]: ((i2 . C) alt [available, else] (i3 . C)) >> fork(i4 . C,i5 . C) >> join >> (i6 . C)) >> ([inlane["Customer"]]: i7 . ◉))');
 ActivitySVG.validate(combined);assert.equal(combined.swimlanes.length,2);assert(combined.nodes.some(n=>n.type==="fork"));assert(combined.nodes.some(n=>n.type==="decision"));
 console.log("V3 regression tests passed.");
+
+const decision=combined.nodes.find(n=>n.type==="decision"),merge=combined.nodes.find(n=>n.type==="merge");
+assert.equal(new Set(combined.edges.filter(e=>e.from===decision.id).map(e=>JSON.stringify(e.points[0]))).size,2);
+assert.equal(new Set(combined.edges.filter(e=>e.to===merge.id).map(e=>JSON.stringify(e.points.at(-1)))).size,2);
+const excluded=compile('([swimlanes["Customer","Warehouse"]]: ([notinlane["Warehouse"]]: i1 . C) >> ([inlane["Warehouse"]]: i2 . ◉))');
+assert.equal(excluded.nodes.find(n=>n.label==="i1").lane,"Customer");
+assert(exc.nodes.some(n=>n.pins?.some(p=>p.exception)));
+assert(exc.edges.some(e=>e.exceptionPin));
+console.log("V4 regression tests passed.");
