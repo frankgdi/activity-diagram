@@ -32,10 +32,19 @@ const gallery={title:"Positioned UML symbol examples",width:940,height:700,swiml
 {from:"h",to:"j",points:[[695,484],[695,578]]}
 ]};
 samples.push({title:"08 · Positioned symbols / regions",mode:"json",source:JSON.stringify(gallery,null,2),defs:{}});
-let current=null;
-function show(){const status=$("status");try{const source=$("source").value;current=$("mode").value==="json"?JSON.parse(source):ActivityPA.compile(source,JSON.parse($("metadata").value||"{}"));ActivitySVG.render($("diagram"),current);status.className="";status.textContent=current.nodes.length+" nodes · "+current.edges.length+" edges"+(current.warnings?.length?"\n"+current.warnings.join("\n"):"");$("download").disabled=false;}catch(e){current=null;$("diagram").replaceChildren();status.className="error";status.textContent="Error: "+e.message;$("download").disabled=true;}}
+samples.push(
+{title:"09 · Interruptible region",source:'([interrupt[i2:i3 . ◉]]: i1 . C) >> (i4 . ◉)',defs:{i1:"Process request",i2:"Cancel event",i3:"Cancel request",i4:"Complete request"}},
+{title:"10 · Exception handler",source:'([catch["Invalid":i2 . ◉]]: i1 . raise["Invalid"])',defs:{i1:"Validate input",i2:"Report invalid input"}},
+{title:"11 · Accept event",source:'([accept[i2:i3 . ◉]]: i1 . ◉)',defs:{i1:"Normal processing",i2:"Receive notification",i3:"Handle notification"}},
+{title:"12 · Long multilingual labels",source:"i1 . i2 . ◉",defs:{i1:"Validate customer order and verify all required shipment information",i2:"檢查所有訂單資料與付款資訊，確認庫存以及物流配送地址正確"}}
+);
+let current=null,zoom=1;
+function setZoom(value){if(!current)return;zoom=Math.max(.15,Math.min(3,value));const svg=$("diagram");svg.style.width=current.width*zoom+"px";svg.style.height=current.height*zoom+"px";$("zoomValue").textContent=Math.round(zoom*100)+"%";}
+function fit(){if(!current)return;const v=$("viewport");setZoom(Math.min(1,(v.clientWidth-26)/current.width,Math.max(220,v.clientHeight-26)/current.height));}
+$("minus").addEventListener("click",()=>setZoom(zoom/1.2));$("plus").addEventListener("click",()=>setZoom(zoom*1.2));$("fit").addEventListener("click",fit);
+function show(){const status=$("status");try{const source=$("source").value;current=$("mode").value==="json"?JSON.parse(source):ActivityPA.compile(source,JSON.parse($("metadata").value||"{}"));ActivitySVG.render($("diagram"),current);setZoom(1);status.className="";status.textContent=current.nodes.length+" nodes · "+current.edges.length+" edges"+(current.warnings?.length?"\n"+current.warnings.join("\n"):"");$("download").disabled=false;}catch(e){current=null;$("diagram").replaceChildren();status.className="error";status.textContent="Error: "+e.message;$("download").disabled=true;}}
 function sample(i){const s=samples[i];$("mode").value=s.mode||"algebra";$("source").value=s.source;$("metadata").value=JSON.stringify(s.defs,null,2);$("metadata").disabled=$("mode").value==="json";show();}
 for(const [i,s] of samples.entries()){$("example").add(new Option(s.title,i));}
 $("example").addEventListener("change",()=>sample(Number($("example").value)));$("mode").addEventListener("change",()=>{$("metadata").disabled=$("mode").value==="json";});$("render").addEventListener("click",show);
-$("download").addEventListener("click",()=>{if(!current)return;const data=new XMLSerializer().serializeToString($("diagram"));const url=URL.createObjectURL(new Blob([data],{type:"image/svg+xml;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="activity-diagram.svg";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+$("download").addEventListener("click",()=>{if(!current)return;const exported=$("diagram").cloneNode(true);exported.removeAttribute("style");const data=new XMLSerializer().serializeToString(exported);const url=URL.createObjectURL(new Blob([data],{type:"image/svg+xml;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="activity-diagram.svg";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 sample(0);

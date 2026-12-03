@@ -23,7 +23,7 @@ Supports interaction prefix (. and strict), >>, alt with optional first two guar
 
 The working mapping is C and © = continuation, 0 = flow final, ◉ = activity final; confirm these symbol semantics with the instructor before final submission. A top-level C has no explicit final node. Structured par introduces an implicit join when all branches continue; explicit fork can connect to an explicit join. Loop bounds are shown as a constraint, not simulated. ref is a call-behavior symbol, not inlined. A raise is depicted with a stereotype-like label; exception propagation is not simulated.
 
-The current renderer supports action, initial, activity final, flow final, decision, merge, fork, join, object, call, accept, send, central buffer, data store, pins, control/object flows, swimlanes, dashed interruptible regions and illustrative interrupt/exception connections. Positioned JSON provides geometry and advanced symbols independently of the parser. Full interrupt/accept/catch attribute translation, nested or multi-dimensional partitions, formal object-token semantics, exact exception handler notation, and complete notinlane constraint resolution are not implemented. Unsupported syntax is reported rather than silently interpreted. Weak seq and SMD/SD-specific constructs are intentionally excluded.
+The current renderer supports action, initial, activity final, flow final, decision, merge, fork, join, object, call, accept, send, central buffer, data store, pins, control/object flows, swimlanes, dashed interruptible regions and illustrative interrupt/exception connections. Positioned JSON provides geometry and advanced symbols independently of the parser. Full interrupt/accept/catch execution semantics, nested or multi-dimensional partitions, formal object-token semantics, exact exception handler notation, and complete notinlane constraint resolution are not implemented. Unsupported syntax is reported rather than silently interpreted. Weak seq and SMD/SD-specific constructs are intentionally excluded.
 
 The basic layout is not a graph optimizer: complex diagrams may need supplied geometry to avoid crossings or label overlaps. No dragging, editing, simulation, ITG expansion or cross-diagram verification.
 
@@ -40,3 +40,7 @@ Node x/y are center coordinates, w/h dimensions. Edges provide from/to node IDs 
 - Object nodes and pins use rectangular notation.
 - Verify advanced constructs against the instructor's semantics and UML specification.
 - Try every included example and export SVG.
+
+## V2 changes
+
+Added preview zoom/fit (export remains at native SVG dimensions), shared word-aware multilingual label wrapping, and initial-node lane inheritance when its immediate successor has an assigned lane. Truly unassigned nodes remain in an Unassigned lane. Added basic static translation of interrupt/accept/catch attribute forms and examples 09–12. These are presentation conventions, not complete UML execution semantics: interrupt/accept events are independent nodes; catch connects matching explicit raises in the region to handler entry; implicit exceptions and event lifetime are not modeled. Automatically derived region bounds can enclose unrelated nodes in complex layouts; use positioned JSON for exact region placement. Existing V1 restrictions on multidimensional partitions, notinlane and object-token semantics remain. 

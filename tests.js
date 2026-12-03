@@ -1,6 +1,6 @@
 /* Run: node tests.js */
 "use strict";
-require("./parser.js");require("./renderer.js");const assert=require("node:assert/strict");
+require("./text.js");require("./parser.js");require("./renderer.js");const assert=require("node:assert/strict");
 const compile=globalThis.ActivityPA.compile;
 function types(s){const m=compile(s);globalThis.ActivitySVG.validate(m);return m.nodes.map(n=>n.type);}
 assert.deepEqual(types("i1 . i2 . ◉"),["initial","action","action","activityFinal"]);
@@ -16,3 +16,13 @@ const lane=compile('([swimlanes["A","B"]]: ([inlane["A"]]: i1 . C) >> ([inlane["
 assert(lane.swimlanes.some(l=>l.label==="A"));assert(lane.nodes.some(n=>n.lane==="B"));
 assert.throws(()=>compile("i1 ."));assert.throws(()=>compile("(i1 . C) par (i2 . C) >> (i3 . ◉)"));assert.throws(()=>compile("pseudo(initial)"));
 console.log("All parser/graph/layout smoke tests passed.");
+
+assert(!lane.swimlanes.some(l=>l.label==="Unassigned"));
+assert.equal(lane.nodes.find(n=>n.type==="initial").lane,"A");
+const intr=compile('([interrupt[i2:i3 . ◉]]: i1 . C) >> (i4 . ◉)');
+assert(intr.regions.some(r=>r.type==="interruptible"));assert(intr.edges.some(e=>e.type==="interrupt"));
+const exc=compile('([catch["Invalid":i2 . ◉]]: i1 . raise["Invalid"])');assert(exc.edges.some(e=>e.type==="exception"));
+const acc=compile('([accept[i2:i3 . ◉]]: i1 . ◉)');assert(acc.nodes.some(n=>n.type==="accept"));
+assert(globalThis.ActivityText.wrap("A long word sequence with spaces",85).length>1);
+for(const m of [intr,exc,acc])globalThis.ActivitySVG.validate(m);
+console.log("V2 tests passed.");

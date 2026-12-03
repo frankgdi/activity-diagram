@@ -16,7 +16,7 @@ function parse(source){
  // Keep guards opaque; never evaluate input code.
  function field(stops){const start=k;let stack=[];while(k<ts.length){let v=peek();if(!stack.length&&stops.includes(v))break;if(["(","[","{"].includes(v))stack.push({"(":")","[":"]","{":"}"}[v]);else if([")","]","}"].includes(v)){if(stack.pop()!==v)fail("Unbalanced condition");}k++;}if(stack.length||k===start)fail("Expected condition");return source.slice(ts[start].p,ts[k-1].end).trim();}
  function bracket(){expect("[");const v=field(["]"]);expect("]");return v;}
- function attrs(){const a=[];expect("[");if(!take("]")){do{if(peek()?.startsWith('"')){a.push({kind:"name",value:name()});continue;}const kind=pop();if(kind==="activityFinal"){a.push({kind});continue;}if(["swimlanes","inlane","notinlane"].includes(kind)){expect("[");let names=[],dimension=null;if(peek()==="object"){pop();names=["object"];}else{let n=name();if(take(":")){dimension=n;if(take("object"))names=["object"];else names=[name()];}else names=[n];while(take(","))names.push(name());}expect("]");a.push({kind,names,dimension});continue;}fail("Unsupported attribute: "+kind+"; use positioned JSON for advanced regions");}while(take(","));expect("]");}expect(":");return a;}
+ function attrs(){const a=[];expect("[");if(!take("]")){do{if(peek()?.startsWith('"')){a.push({kind:"name",value:name()});continue;}const kind=pop();if(kind==="activityFinal"){a.push({kind});continue;}if(["swimlanes","inlane","notinlane"].includes(kind)){expect("[");let names=[],dimension=null;if(peek()==="object"){pop();names=["object"];}else{let n=name();if(take(":")){dimension=n;if(take("object"))names=["object"];else names=[name()];}else names=[n];while(take(","))names.push(name());}expect("]");a.push({kind,names,dimension});continue;}if(["interrupt","accept","catch"].includes(kind)){expect("[");const handlers=[];do{const key=kind==="catch"?name():id();expect(":");handlers.push({key,body:expr()});}while(take(","));expect("]");a.push({kind,handlers});continue;}fail("Unsupported attribute: "+kind);}while(take(","));expect("]");}expect(":");return a;}
  function expr(){const first=term();let op=peek();if(![">>","alt","par"].includes(op))return first;pop();let guards=[];if(op==="alt"&&take("[")){guards.push(field([","]));expect(",");guards.push(field(["]"]));expect("]");}const items=[first,term()];while(take(op))items.push(term());if([">>","alt","par"].includes(peek()))fail("Mixed operators must be parenthesized");return {kind:op,items,guards};}
  function term(){if(++depth>200)fail("Nesting too deep");try{
  const v=peek();if(["0","◉","C","©"].includes(v)){pop();return {kind:"end",value:v};}
@@ -33,7 +33,7 @@ function parse(source){
 }
 function graph(ast,definitions={}){
  if(!definitions||typeof definitions!=="object"||Array.isArray(definitions))throw Error("Interaction definitions must be a JSON object");
- const nodes=[],edges=[],lanes=[],warnings=[];let serial=0;
+ const nodes=[],edges=[],lanes=[],warnings=[],regionSpecs=[];let serial=0;
  function node(type,label="",ctx={},more={}){if(nodes.length>=500)throw Error("Model exceeds 500 nodes");const id="n"+(++serial);nodes.push({id,type,label,lane:ctx.lane??null,...more});return id;}
  function edge(from,to,label="",more={}){if(from&&to)edges.push({from,to,label,...more});}
  const get=id=>nodes.find(n=>n.id===id);
@@ -51,7 +51,32 @@ function graph(ast,definitions={}){
  if(x.kind==="inlane"){if(x.dimension||x.names.length!==1)throw Error("Only one flat lane per group is supported");c.lane=x.names[0];if(!lanes.includes(c.lane))lanes.push(c.lane);}
  if(x.kind==="notinlane"){if(x.dimension)throw Error("Named lane dimensions require JSON");c.excluded=x.names;if(c.lane&&x.names.includes(c.lane))c.lane=null;}
  if(x.kind==="activityFinal")end=node("activityFinal","",c);}
- return build(a.body,end,c);}
+ const before=new Set(nodes.map(n=>n.id));const entry=build(a.body,end,c);
+ const members=nodes.filter(n=>!before.has(n.id)).map(n=>n.id);
+ const specials=a.attributes.filter(x=>["interrupt","accept","catch"].includes(x.kind));
+ if(specials.length&&(!entry||!members.includes(entry)))throw Error("Handler region needs a nonempty body");
+ for(const spec of specials){
+ if(spec.kind==="interrupt")regionSpecs.push({type:"interruptible",label:"«interruptible»",members:[...members]});
+ for(const h of spec.handlers){
+ const d=Object.hasOwn(definitions,h.key)?definitions[h.key]:{};const label=typeof d==="string"?d:String(d?.label??h.key);
+ const dest=build(h.body,end,c);
+ if(!dest)throw Error("Handler needs a continuation or final");
+ if(spec.kind==="catch"){
+ const sources=members.map(get).filter(n=>n.type==="raise"&&n.label===h.key);
+ if(!sources.length)throw Error("catch requires a matching raise in this static preview: "+h.key);
+ for(const n of sources)edge(n.id,dest,h.key,{type:"exception"});
+ }else{
+ const event=node("accept",label,c);
+ // Separate event acceptance branch; the dashed region depicts the interrupt scope.
+ if(spec.kind==="interrupt")regionSpecs[regionSpecs.length-1].members.push(event);
+ edge(event,dest,"",spec.kind==="interrupt"?{type:"interrupt"}:{});
+ // An independent event node is retained without adding an invented control-flow edge.
+ get(event).independent=true;
+ }
+ }
+ warnings.push(spec.kind+" rendered as a static schematic; event scheduling and exception propagation are not simulated.");
+ }
+ return entry;}
  case ">>":{let target=next;for(let j=a.items.length-1;j>=0;j--){if(j<a.items.length-1&&!canContinue(a.items[j])){warnings.push("Unreachable sequential suffix after terminating process");}target=build(a.items[j],target,ctx);}return target;}
  case "alt":{const n=node("decision","",ctx);const continuing=a.items.filter(canContinue).length;let target=next;if(continuing>1&&next){target=node("merge","",ctx);edge(target,next);}a.items.forEach((b,j)=>{const dest=build(b,target,ctx);if(!dest)throw Error("Alternative with empty continuation needs a following action or final");edge(n,dest,a.guards[j]?"["+a.guards[j]+"]":"");});return n;}
  case "par":case "fork":{const n=node("fork","",ctx);let target=next;const all=a.items.every(canContinue);
@@ -61,13 +86,13 @@ function graph(ast,definitions={}){
  case "loop":{const merge=node("merge","",ctx),decision=node("decision","",ctx);edge(merge,decision);const out=next||node("flowFinal","",ctx);const condition=a.condition||"repeat";const body=build(a.body,merge,ctx);edge(decision,body,"["+condition+"]");edge(decision,out,"[else]");if(a.bounds)warnings.push("Loop bounds "+a.bounds+" displayed as a constraint; iteration counts are not executed.");get(decision).condition=a.bounds?"{loop "+a.bounds+"}":"";return merge;}
  default:throw Error("Unknown expression "+a.kind);
  }}
- const initial=node("initial"),entry=build(ast,null);edge(initial,entry);
+ const initial=node("initial"),entry=build(ast,null);edge(initial,entry);if(entry&&get(entry)?.lane)get(initial).lane=get(entry).lane;
  // Remove unreachable nodes (e.g. suffix after a terminating branch).
- const seen=new Set(),visit=id=>{if(seen.has(id))return;seen.add(id);for(const e of edges)if(e.from===id)visit(e.to);};visit(initial);
+ const seen=new Set(),visit=id=>{if(seen.has(id))return;seen.add(id);for(const e of edges)if(e.from===id)visit(e.to);};visit(initial);for(const n of nodes)if(n.independent)visit(n.id);
  const ns=nodes.filter(n=>seen.has(n.id)),es=edges.filter(e=>seen.has(e.from)&&seen.has(e.to));
  // Classify cycle-closing edges for ranking.
- const active=new Set(),done=new Set();function dfs(id){active.add(id);for(const e of es.filter(e=>e.from===id)){if(active.has(e.to))e.back=true;else if(!done.has(e.to))dfs(e.to);}active.delete(id);done.add(id);}dfs(initial);
- return {nodes:ns,edges:es,lanes,warnings};
+ const active=new Set(),done=new Set();function dfs(id){active.add(id);for(const e of es.filter(e=>e.from===id)){if(active.has(e.to))e.back=true;else if(!done.has(e.to))dfs(e.to);}active.delete(id);done.add(id);}dfs(initial);for(const n of ns)if(!done.has(n.id))dfs(n.id);
+ return {nodes:ns,edges:es,lanes,warnings,regionSpecs};
 }
 function layout(g){
  const {nodes,edges}=g,byId=new Map(nodes.map(n=>[n.id,n])),rank=new Map(nodes.map(n=>[n.id,0])),ind=new Map(nodes.map(n=>[n.id,0]));
@@ -84,11 +109,11 @@ function layout(g){
  const swimlanes=[];let lx=50;
  for(let j=0;j<columns.length;j++){swimlanes.push({label:columns[j],x:lx,y:25,w:laneWidths[j],h:0});lx+=laneWidths[j];}
  for(const [r,ns] of [...groups.entries()].sort((a,b)=>a[0]-b[0])){
- for(const n of ns){let w=190,h=58;if(["initial","activityFinal","flowFinal"].includes(n.type))w=h=24;else if(["decision","merge"].includes(n.type))w=h=42;else if(["fork","join"].includes(n.type))w=110,h=8;else h=Math.max(58,Math.ceil(Array.from(n.label).length/20)*20+24);n.w=w;n.h=h;}
+ for(const n of ns){let w=210,h=60;if(["initial","activityFinal","flowFinal"].includes(n.type))w=h=24;else if(["decision","merge"].includes(n.type))w=h=42;else if(["fork","join"].includes(n.type))w=110,h=8;else h=Math.max(60,ActivityText.wrap((n.type==="centralBuffer"?"«centralBuffer»\n":n.type==="dataStore"?"«datastore»\n":n.type==="raise"?"«raiseException»\n":"")+n.label,w-(["accept","send"].includes(n.type)?48:28)).length*19+ (n.type==="call"?36:24));n.w=w;n.h=h;}
  const rh=Math.max(...ns.map(n=>n.h));
  const place=(arr,left,total)=>{arr.forEach((n,i)=>{n.x=left+total*(i+.5)/arr.length;n.y=y+rh/2;});};
  if(columns.length)for(const l of swimlanes)place(ns.filter(n=>laneKey(n)===l.label),l.x,l.w);else place(ns,50,width-100);
- y+=rh+86;
+ y+=rh+78;
  }
  const height=Math.max(220,y-35);for(const l of swimlanes)l.h=height-50;
  // Spread the fork/join endpoints across the bar; use simple orthogonal routes.
@@ -97,7 +122,8 @@ function layout(g){
  for(const [i,e] of edges.entries()){const a=byId.get(e.from),b=byId.get(e.to);const ax=ports.get(a.id+":from:"+i)??a.x,bx=ports.get(b.id+":to:"+i)??b.x;
  if(e.back){const x=30-(backNo++%3)*8;e.points=[[a.x-a.w/2,a.y],[x,a.y],[x,b.y],[b.x-b.w/2,b.y]];e.labelAt=[x+8,(a.y+b.y)/2];}
  else{const ay=a.y+a.h/2,by=b.y-b.h/2,mid=ay+(by-ay)*.48;e.points=Math.abs(ax-bx)<.5?[[ax,ay],[bx,by]]:[[ax,ay],[ax,mid],[bx,mid],[bx,by]];e.labelAt=[(ax+bx)/2+8,Math.abs(ax-bx)<.5?(ay+by)/2-6:mid-9];}}
- return {...g,width,height,swimlanes};
+ const regions=(g.regionSpecs||[]).map(r=>{const members=r.members.map(id=>byId.get(id)).filter(Boolean);if(!members.length)return null;const left=Math.max(4,Math.min(...members.map(n=>n.x-n.w/2))-24),top=Math.max(4,Math.min(...members.map(n=>n.y-n.h/2))-28),right=Math.max(...members.map(n=>n.x+n.w/2))+24,bottom=Math.max(...members.map(n=>n.y+n.h/2))+24;return {type:r.type,label:r.label,x:left,y:top,w:right-left,h:bottom-top};}).filter(Boolean);
+ return {...g,width,height,swimlanes,regions};
 }
 root.ActivityPA={parse,graph,layout,compile:(s,d)=>layout(graph(parse(s),d))};
 })(typeof globalThis!=="undefined"?globalThis:window);

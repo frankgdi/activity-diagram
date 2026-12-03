@@ -2,13 +2,13 @@
 <html lang="zh-Hant">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UML Activity Diagram Renderer</title><link rel="stylesheet" href="style.css"></head>
-<body><header><div class="eyebrow">SYSTEMS MODELING / SVG</div><h1>Activity Diagram Renderer</h1><p>Process algebra → UML / SysML Activity Diagram</p></header>
+<body><header><div class="eyebrow">SYSTEMS MODELING / SVG</div><h1>Activity Diagram Renderer <small class="version">V2</small></h1><p>Process algebra → UML / SysML Activity Diagram</p></header>
 <main><section class="controls"><h2>01 / 輸入模型</h2><label for="example">測試範例</label><select id="example"></select>
 <label for="mode">輸入模式</label><select id="mode"><option value="algebra">Process Algebra</option><option value="json">Positioned diagram JSON</option></select>
 <label for="source">模型描述</label><textarea id="source" spellcheck="false" rows="9"></textarea>
 <label for="metadata">互動定義 (JSON)</label><textarea id="metadata" spellcheck="false" rows="8"></textarea>
 <div class="buttons"><button id="render">產生活動圖</button><button id="download" disabled>下載 SVG</button></div>
-<p id="status" role="status" aria-live="polite"></p><details><summary>支援語法與說明</summary><p>支援 . / strict、&gt;&gt;、alt、par、fork、join、loop、ref、raise、swimlanes、inlane、activityFinal。C / © 接續；0 流程終止；◉ 活動終止（暫定映射）。完整限制見 README。</p><p>JSON 模式可直接提供座標、節點、連線、物件、接腳、區域等，以便與其他小組整合。</p></details></section>
-<section class="preview"><div class="preview-head"><div><h2>02 / Activity Diagram</h2><span>STATIC VECTOR PREVIEW</span></div></div><div id="viewport"><svg id="diagram" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UML activity diagram"></svg></div></section></main>
+<p id="status" role="status" aria-live="polite"></p><details><summary>支援語法與說明</summary><p>支援 . / strict、&gt;&gt;、alt、par、fork、join、loop、ref、raise、swimlanes、inlane、activityFinal、interrupt、accept、catch（靜態示意）。C / © 接續；0 流程終止；◉ 活動終止（暫定映射）。完整限制見 README。</p><p>JSON 模式可直接提供座標、節點、連線、物件、接腳、區域等，以便與其他小組整合。</p></details></section>
+<section class="preview"><div class="preview-head"><div><h2>02 / Activity Diagram</h2><span>STATIC VECTOR PREVIEW</span></div><div class="zoom" aria-label="預覽縮放"><button id="minus" title="縮小">−</button><button id="fit">適應畫面</button><button id="plus" title="放大">+</button><span id="zoomValue">100%</span></div></div><div id="viewport"><svg id="diagram" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UML activity diagram"></svg></div></section></main>
 <footer>UML / SysML · Static SVG renderer · No external dependencies</footer>
-<script src="parser.js"></script><script src="renderer.js"></script><script src="main.js"></script></body></html>
+<script src="text.js"></script><script src="parser.js"></script><script src="renderer.js"></script><script src="main.js"></script></body></html>
