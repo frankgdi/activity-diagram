@@ -44,3 +44,10 @@ assert.equal(excluded.nodes.find(n=>n.label==="i1").lane,"Customer");
 assert(exc.nodes.some(n=>n.pins?.some(p=>p.exception)));
 assert(exc.edges.some(e=>e.exceptionPin));
 console.log("V4 regression tests passed.");
+
+const multi=compile('([swimlanes["Role":"Customer","Warehouse"],swimlanes["Phase":"Planning","Delivery"]]: ([inlane["Role":"Customer"],inlane["Phase":"Planning"]]: i1 . C) >> ([inlane["Role":"Warehouse"],inlane["Phase":"Delivery"]]: i2 . ◉))');
+assert.equal(multi.swimlanes.length,2);assert.equal(multi.swimlanes[0].headers.length,2);assert.equal(multi.nodes.find(n=>n.label==="i2").memberships.Phase,"Delivery");ActivitySVG.validate(multi);
+const namedExclude=compile('([swimlanes["Role":"A","B"]]: ([notinlane["Role":"B"]]: i1 . ◉))');
+assert.equal(namedExclude.nodes.find(n=>n.label==="i1").memberships.Role,"A");
+assert.throws(()=>compile('([swimlanes["Role":"A","B"]]: ([inlane["Role":"C"]]: i1 . ◉))'));
+console.log("V5 regression tests passed.");

@@ -18,7 +18,7 @@ function render(svg,m){validate(m);svg.replaceChildren();svg.setAttribute("viewB
  const defs=element("defs",{},svg);const arrow=element("marker",{id:"adArrow",viewBox:"0 0 12 12",refX:11,refY:6,markerWidth:12,markerHeight:12,markerUnits:"userSpaceOnUse",orient:"auto"},defs);element("path",{d:"M 1 1 L 11 6 L 1 11",fill:"none",stroke:"#000","stroke-width":1.4,"stroke-linejoin":"round"},arrow);
  const base={stroke:"#000","stroke-width":1.5,fill:"#fff","stroke-linejoin":"round"};
  const bg=element("g",{},svg),eg=element("g",{},svg),ng=element("g",{},svg),lg=element("g",{},svg);
- for(const l of m.swimlanes||[]){element("rect",{...base,x:l.x,y:l.y,width:l.w,height:l.h},bg);element("line",{x1:l.x,y1:l.y+36,x2:l.x+l.w,y2:l.y+36,stroke:"#000","stroke-width":1.2},bg);text(bg,l.x+l.w/2,l.y+23,l.label,{"font-weight":"bold"});}
+ for(const l of m.swimlanes||[]){element("rect",{...base,x:l.x,y:l.y,width:l.w,height:l.h},bg);const labels=l.headers||[l.label],hh=(l.headerHeight||36)/labels.length;labels.forEach((label,i)=>{const y=l.y+hh*(i+1);element("line",{x1:l.x,y1:y,x2:l.x+l.w,y2:y,stroke:"#000","stroke-width":1.2},bg);text(bg,l.x+l.w/2,y-hh/2+5,label,{"font-weight":"bold","font-size":13});});}
  for(const r of m.regions||[]){element("rect",{...base,fill:"none",x:r.x,y:r.y,width:r.w,height:r.h,rx:12,"stroke-dasharray":r.type==="interruptible"?"7 5":undefined},bg);if(r.label)text(bg,r.x+10,r.y+19,r.label,{"text-anchor":"start","font-size":12});}
  for(const e of m.edges){
  let pts=e.points.map(p=>[...p]);let mark=null;
