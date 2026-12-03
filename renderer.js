@@ -10,7 +10,7 @@ function validate(m){if(!m||!Array.isArray(m.nodes)||!Array.isArray(m.edges)||m.
  const number=v=>typeof v==="number"&&Number.isFinite(v);if(!number(m.width)||!number(m.height)||m.width<=0||m.height<=0||m.width>30000||m.height>30000)throw Error("Invalid canvas dimensions");
  const ids=new Set();for(const n of m.nodes){if(typeof n.id!=="string"||ids.has(n.id)||!allowed.has(n.type)||![n.x,n.y,n.w,n.h].every(number)||n.w<=0||n.h<=0)throw Error("Invalid node: "+n.id);ids.add(n.id);}
  for(const e of m.edges){if(!ids.has(e.from)||!ids.has(e.to)||!Array.isArray(e.points)||e.points.length<2||e.points.some(p=>!Array.isArray(p)||p.length!==2||!p.every(number)))throw Error("Invalid edge "+e.from+" → "+e.to);}
- for(const r of [...(m.swimlanes||[]),...(m.regions||[])])if(![r.x,r.y,r.w,r.h].every(number)||r.w<=0||r.h<=0)throw Error("Invalid region geometry");
+ for(const r of [...(m.swimlanes||[]),...(m.regions||[]),...(m.partitionHeaders||[])])if(![r.x,r.y,r.w,r.h].every(number)||r.w<=0||r.h<=0)throw Error("Invalid region geometry");
 }
 function render(svg,m){validate(m);svg.replaceChildren();svg.setAttribute("viewBox","0 0 "+m.width+" "+m.height);svg.setAttribute("width",m.width);svg.setAttribute("height",m.height);svg.setAttribute("xmlns",NS);
  element("rect",{x:0,y:0,width:m.width,height:m.height,fill:"#fff"},svg);
@@ -18,7 +18,8 @@ function render(svg,m){validate(m);svg.replaceChildren();svg.setAttribute("viewB
  const defs=element("defs",{},svg);const arrow=element("marker",{id:"adArrow",viewBox:"0 0 12 12",refX:11,refY:6,markerWidth:12,markerHeight:12,markerUnits:"userSpaceOnUse",orient:"auto"},defs);element("path",{d:"M 1 1 L 11 6 L 1 11",fill:"none",stroke:"#000","stroke-width":1.4,"stroke-linejoin":"round"},arrow);
  const base={stroke:"#000","stroke-width":1.5,fill:"#fff","stroke-linejoin":"round"};
  const bg=element("g",{},svg),eg=element("g",{},svg),ng=element("g",{},svg),lg=element("g",{},svg);
- for(const l of m.swimlanes||[]){element("rect",{...base,x:l.x,y:l.y,width:l.w,height:l.h},bg);const labels=l.headers||[l.label],hh=(l.headerHeight||36)/labels.length;labels.forEach((label,i)=>{const y=l.y+hh*(i+1);element("line",{x1:l.x,y1:y,x2:l.x+l.w,y2:y,stroke:"#000","stroke-width":1.2},bg);text(bg,l.x+l.w/2,y-hh/2+5,label,{"font-weight":"bold","font-size":13});});}
+ for(const l of m.swimlanes||[]){element("rect",{...base,x:l.x,y:l.y,width:l.w,height:l.h},bg);if(m.partitionHeaders?.length)continue;const labels=l.headers||[l.label],hh=(l.headerHeight||36)/labels.length;labels.forEach((label,i)=>{const y=l.y+hh*(i+1);element("line",{x1:l.x,y1:y,x2:l.x+l.w,y2:y,stroke:"#000","stroke-width":1.2},bg);text(bg,l.x+l.w/2,y-hh/2+5,label,{"font-weight":"bold","font-size":13});});}
+ for(const h of m.partitionHeaders||[]){element("rect",{...base,x:h.x,y:h.y,width:h.w,height:h.h},bg);text(bg,h.x+h.w/2,h.y+h.h/2+5,h.label,{"font-weight":"bold","font-size":13});}
  for(const r of m.regions||[]){element("rect",{...base,fill:"none",x:r.x,y:r.y,width:r.w,height:r.h,rx:12,"stroke-dasharray":r.type==="interruptible"?"7 5":undefined},bg);if(r.label)text(bg,r.x+10,r.y+19,r.label,{"text-anchor":"start","font-size":12});}
  for(const e of m.edges){
  let pts=e.points.map(p=>[...p]);let mark=null;

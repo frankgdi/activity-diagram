@@ -51,3 +51,13 @@ const namedExclude=compile('([swimlanes["Role":"A","B"]]: ([notinlane["Role":"B"
 assert.equal(namedExclude.nodes.find(n=>n.label==="i1").memberships.Role,"A");
 assert.throws(()=>compile('([swimlanes["Role":"A","B"]]: ([inlane["Role":"C"]]: i1 . ◉))'));
 console.log("V5 regression tests passed.");
+
+const grouped=compile('([swimlanes["Role":"Customer","Warehouse"],swimlanes["Phase":"Planning","Delivery"]]: ([inlane["Role":"Customer"],inlane["Phase":"Planning"]]: i1 . C) >> ([inlane["Role":"Warehouse"],inlane["Phase":"Planning"]]: i2 . C) >> ([inlane["Role":"Warehouse"],inlane["Phase":"Delivery"]]: i3 . ◉))');
+assert.equal(grouped.swimlanes.length,3);
+assert.equal(grouped.partitionHeaders.filter(h=>h.label==="Role: Warehouse").length,1);
+const wh=grouped.partitionHeaders.find(h=>h.label==="Role: Warehouse");
+assert.equal(wh.w,grouped.swimlanes[1].w+grouped.swimlanes[2].w);
+assert.equal(grouped.partitionHeaders.filter(h=>h.label==="Phase: Planning").length,2);
+ActivitySVG.validate(grouped);
+assert.throws(()=>compile('([inlane[object]]: i1 . ◉)'));
+console.log("V6 regression tests passed.");
