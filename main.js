@@ -1,0 +1,41 @@
+"use strict";
+const $=id=>document.getElementById(id);
+const samples=[
+{title:"01 · Sequential flow",source:"i1 . i2 . i3 . ◉",defs:{i1:"Receive order",i2:"Validate order",i3:"Ship product"}},
+{title:"02 · Guarded decision",source:"i1 . ((i2 . C) alt [valid, else] (i3 . C)) >> (i4 . ◉)",defs:{i1:"Review application",i2:"Approve",i3:"Reject",i4:"Notify applicant"}},
+{title:"03 · Parallel fork and join",source:"i1 . fork(i2 . C, i3 . C) >> join[all ready] >> (i4 . ◉)",defs:{i1:"Receive order",i2:"Pack product",i3:"Prepare invoice",i4:"Dispatch shipment"}},
+{title:"04 · Loop",source:"(loop[not ready]: i1 . C) >> (i2 . ◉)",defs:{i1:"Check status",i2:"Continue processing"}},
+{title:"05 · Swimlanes",source:'([swimlanes["Customer","Warehouse"]]: ([inlane["Customer"]]: i1 . C) >> ([inlane["Warehouse"]]: i2 . i3 . C) >> ([inlane["Customer"]]: i4 . ◉))',defs:{i1:"Submit order",i2:"Pick product",i3:"Ship order",i4:"Receive product"}},
+{title:"06 · Flow and activity finals",source:"fork(i1 . 0, i2 . ◉)",defs:{i1:"Write log",i2:"Finish activity"}},
+{title:"07 · Call, accept and signal",source:"ref Validate >> (i1 . i2 . ◉)",defs:{i1:{label:"Receive confirmation",type:"accept"},i2:{label:"Send notification",type:"send"}}}
+];
+const gallery={title:"Positioned UML symbol examples",width:940,height:700,swimlanes:[{label:"Receiving",x:28,y:25,w:430,h:645},{label:"Processing",x:458,y:25,w:454,h:645}],regions:[{type:"interruptible",label:"«interruptible»",x:54,y:200,w:375,h:300}],nodes:[
+{id:"a",type:"initial",x:240,y:96,w:24,h:24,label:""},
+{id:"b",type:"accept",x:240,y:155,w:180,h:48,label:"Receive request"},
+{id:"c",type:"action",x:240,y:259,w:180,h:54,label:"Read request",pins:[{side:"right",label:"request",offset:0}]},
+{id:"d",type:"object",x:695,y:259,w:160,h:48,label:"Request : Data"},
+{id:"e",type:"call",x:240,y:365,w:180,h:54,label:"Validate"},
+{id:"f",type:"dataStore",x:695,y:365,w:180,h:64,label:"Request history"},
+{id:"g",type:"send",x:240,y:460,w:180,h:48,label:"Send notification"},
+{id:"h",type:"accept",x:695,y:460,w:180,h:48,label:"Cancel"},
+{id:"i",type:"activityFinal",x:240,y:590,w:24,h:24,label:""},
+{id:"j",type:"flowFinal",x:695,y:590,w:24,h:24,label:""}
+],edges:[
+{from:"a",to:"b",points:[[240,108],[240,131]]},
+{from:"b",to:"c",points:[[240,179],[240,232]]},
+{from:"c",to:"d",type:"object",points:[[342,259],[615,259]]},
+{from:"c",to:"e",points:[[240,286],[240,338]]},
+{from:"d",to:"f",type:"object",points:[[695,283],[695,333]]},
+{from:"e",to:"g",points:[[240,392],[240,436]]},
+{from:"g",to:"i",points:[[240,484],[240,578]]},
+{from:"e",to:"h",type:"interrupt",points:[[330,365],[480,365],[480,460],[605,460]],label:"cancel",labelAt:[535,449]},
+{from:"h",to:"j",points:[[695,484],[695,578]]}
+]};
+samples.push({title:"08 · Positioned symbols / regions",mode:"json",source:JSON.stringify(gallery,null,2),defs:{}});
+let current=null;
+function show(){const status=$("status");try{const source=$("source").value;current=$("mode").value==="json"?JSON.parse(source):ActivityPA.compile(source,JSON.parse($("metadata").value||"{}"));ActivitySVG.render($("diagram"),current);status.className="";status.textContent=current.nodes.length+" nodes · "+current.edges.length+" edges"+(current.warnings?.length?"\n"+current.warnings.join("\n"):"");$("download").disabled=false;}catch(e){current=null;$("diagram").replaceChildren();status.className="error";status.textContent="Error: "+e.message;$("download").disabled=true;}}
+function sample(i){const s=samples[i];$("mode").value=s.mode||"algebra";$("source").value=s.source;$("metadata").value=JSON.stringify(s.defs,null,2);$("metadata").disabled=$("mode").value==="json";show();}
+for(const [i,s] of samples.entries()){$("example").add(new Option(s.title,i));}
+$("example").addEventListener("change",()=>sample(Number($("example").value)));$("mode").addEventListener("change",()=>{$("metadata").disabled=$("mode").value==="json";});$("render").addEventListener("click",show);
+$("download").addEventListener("click",()=>{if(!current)return;const data=new XMLSerializer().serializeToString($("diagram"));const url=URL.createObjectURL(new Blob([data],{type:"image/svg+xml;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="activity-diagram.svg";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+sample(0);

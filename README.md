@@ -1,2 +1,42 @@
-# activity-diagram
-A browser-based activity diagram editor
+# UML Activity Diagram Renderer
+
+A dependency-free, browser-based static SVG renderer for the activity-diagram subset of the revised process algebra. Open index.html locally or deploy the root directory with GitHub Pages.
+
+## Usage
+
+1. Choose an example or enter an algebra expression.
+2. Supply optional interaction definitions as JSON, e.g. {"i1":"Receive order","i2":{"label":"Send signal","type":"send"}}.
+3. Click 產生活動圖 (Render), then 下載 SVG (Download SVG).
+4. In Positioned diagram JSON mode, supply a model with width, height, nodes, edges, swimlanes and regions. Example 08 illustrates the contract.
+
+## Architecture
+
+- index.html / style.css: browser UI.
+- parser.js: tokenizer, recursive-descent parser, AST-to-graph conversion and simple deterministic rank layout.
+- renderer.js: SVG primitives, validation and positioned model rendering.
+- main.js: examples, input handling, SVG export.
+- tests.js: Node.js smoke tests (node tests.js).
+
+## Algebra subset and assumptions
+
+Supports interaction prefix (. and strict), >>, alt with optional first two guards, par, fork, join with optional condition, loop, ref, raise, parentheses, flat swimlanes/inlane/notinlane and activityFinal. Mixed chain operators require parentheses. Interaction identifiers are Unicode identifiers. Conditions are displayed, never executed.
+
+The working mapping is C and © = continuation, 0 = flow final, ◉ = activity final; confirm these symbol semantics with the instructor before final submission. A top-level C has no explicit final node. Structured par introduces an implicit join when all branches continue; explicit fork can connect to an explicit join. Loop bounds are shown as a constraint, not simulated. ref is a call-behavior symbol, not inlined. A raise is depicted with a stereotype-like label; exception propagation is not simulated.
+
+The current renderer supports action, initial, activity final, flow final, decision, merge, fork, join, object, call, accept, send, central buffer, data store, pins, control/object flows, swimlanes, dashed interruptible regions and illustrative interrupt/exception connections. Positioned JSON provides geometry and advanced symbols independently of the parser. Full interrupt/accept/catch attribute translation, nested or multi-dimensional partitions, formal object-token semantics, exact exception handler notation, and complete notinlane constraint resolution are not implemented. Unsupported syntax is reported rather than silently interpreted. Weak seq and SMD/SD-specific constructs are intentionally excluded.
+
+The basic layout is not a graph optimizer: complex diagrams may need supplied geometry to avoid crossings or label overlaps. No dragging, editing, simulation, ITG expansion or cross-diagram verification.
+
+## Positioned model
+
+Node x/y are center coordinates, w/h dimensions. Edges provide from/to node IDs and points as coordinate pairs, with optional label, labelAt and type (object, interrupt, exception). Swimlanes/regions use top-left x/y plus w/h. Pins specify side and optional offset/label. SVG is self-contained and uses black marks on a white background.
+
+## Review checklist
+
+- Correct UML initial/final, decision/merge and fork/join symbols.
+- Guards and join specifications are legible.
+- Arrowheads meet boundaries; text is not clipped.
+- Swimlane boundaries and names are readable.
+- Object nodes and pins use rectangular notation.
+- Verify advanced constructs against the instructor's semantics and UML specification.
+- Try every included example and export SVG.

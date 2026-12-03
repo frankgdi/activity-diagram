@@ -1,0 +1,103 @@
+/* Process algebra AD subset. Parser -> AST -> graph -> deterministic layout. */
+(function(root){
+"use strict";
+const keywords=new Set(["alt","par","seq","strict","fork","join","loop","ref","raise","pseudo","entry","exit","do","opt","neg","critical","break","assert","ignore","consider"]);
+function parse(source){
+ if(typeof source!=="string" || source.length>30000)throw Error("Model must be text (max 30,000 characters).");
+ const ts=[];let p=0;
+ const re=/\s+|"(?:[^"\\]|\\.)*"|>>|[\p{L}\p{N}_]+|[^\s]/uy;
+ while(p<source.length){re.lastIndex=p;const m=re.exec(source);if(!m)throw Error("Invalid character at "+p);if(!/^\s+$/.test(m[0]))ts.push({v:m[0],p,end:re.lastIndex});p=re.lastIndex;}
+ let k=0,depth=0;
+ const peek=()=>ts[k]?.v; const pop=()=>{if(k>=ts.length)fail("Unexpected end");return ts[k++].v;};
+ const fail=m=>{throw Error(m+" (character "+((ts[k]?.p??source.length)+1)+")");};
+ const take=v=>peek()===v?(k++,true):false; const expect=v=>{if(!take(v))fail("Expected "+v);};
+ const name=()=>{const v=pop();if(!/^"/.test(v))fail("Expected quoted name");try{return JSON.parse(v)}catch{fail("Invalid quoted name");}};
+ const id=()=>{const v=pop();if(!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(v)||keywords.has(v))fail("Expected identifier");return v;};
+ // Keep guards opaque; never evaluate input code.
+ function field(stops){const start=k;let stack=[];while(k<ts.length){let v=peek();if(!stack.length&&stops.includes(v))break;if(["(","[","{"].includes(v))stack.push({"(":")","[":"]","{":"}"}[v]);else if([")","]","}"].includes(v)){if(stack.pop()!==v)fail("Unbalanced condition");}k++;}if(stack.length||k===start)fail("Expected condition");return source.slice(ts[start].p,ts[k-1].end).trim();}
+ function bracket(){expect("[");const v=field(["]"]);expect("]");return v;}
+ function attrs(){const a=[];expect("[");if(!take("]")){do{if(peek()?.startsWith('"')){a.push({kind:"name",value:name()});continue;}const kind=pop();if(kind==="activityFinal"){a.push({kind});continue;}if(["swimlanes","inlane","notinlane"].includes(kind)){expect("[");let names=[],dimension=null;if(peek()==="object"){pop();names=["object"];}else{let n=name();if(take(":")){dimension=n;if(take("object"))names=["object"];else names=[name()];}else names=[n];while(take(","))names.push(name());}expect("]");a.push({kind,names,dimension});continue;}fail("Unsupported attribute: "+kind+"; use positioned JSON for advanced regions");}while(take(","));expect("]");}expect(":");return a;}
+ function expr(){const first=term();let op=peek();if(![">>","alt","par"].includes(op))return first;pop();let guards=[];if(op==="alt"&&take("[")){guards.push(field([","]));expect(",");guards.push(field(["]"]));expect("]");}const items=[first,term()];while(take(op))items.push(term());if([">>","alt","par"].includes(peek()))fail("Mixed operators must be parenthesized");return {kind:op,items,guards};}
+ function term(){if(++depth>200)fail("Nesting too deep");try{
+ const v=peek();if(["0","◉","C","©"].includes(v)){pop();return {kind:"end",value:v};}
+ if(take("ref"))return {kind:"ref",label:id()};
+ if(take("raise")){expect("[");const label=name();expect("]");return {kind:"raise",label};}
+ if(take("join"))return {kind:"join",condition:peek()==="["?bracket():""};
+ if(take("fork")){expect("(");const items=[expr()];expect(",");items.push(expr());while(take(","))items.push(expr());expect(")");return {kind:"fork",items};}
+ if(take("(")){if(take("loop")){let bounds="",condition="";if(take("(")){bounds=field([")"]);expect(")");if(!/^\d+\s*(,\s*\d+)?$/.test(bounds))fail("Expected numeric loop bounds");const a=bounds.split(",").map(Number);if(a.length===2&&a[0]>a[1])fail("Invalid loop bounds");}if(peek()==="[")condition=bracket();expect(":");const body=expr();expect(")");return {kind:"loop",bounds,condition,body};}
+ const attributes=peek()==="["?attrs():[];const body=expr();expect(")");return {kind:"group",attributes,body};}
+ if(keywords.has(v))fail("Unsupported AD expression: "+v);
+ const ids=[id()];if(peek()==="seq")fail("Weak sequence is not supported by the AD renderer; use strict sequencing");if(!take(".")&&!take("strict"))fail("Interaction requires . or strict and a continuation");return {kind:"action",id:ids[0],body:term()};
+ }finally{depth--;}}
+ const ast=expr();if(k!==ts.length)fail("Unexpected token "+peek());return ast;
+}
+function graph(ast,definitions={}){
+ if(!definitions||typeof definitions!=="object"||Array.isArray(definitions))throw Error("Interaction definitions must be a JSON object");
+ const nodes=[],edges=[],lanes=[],warnings=[];let serial=0;
+ function node(type,label="",ctx={},more={}){if(nodes.length>=500)throw Error("Model exceeds 500 nodes");const id="n"+(++serial);nodes.push({id,type,label,lane:ctx.lane??null,...more});return id;}
+ function edge(from,to,label="",more={}){if(from&&to)edges.push({from,to,label,...more});}
+ const get=id=>nodes.find(n=>n.id===id);
+ function canContinue(a){switch(a.kind){case "end":return ["C","©"].includes(a.value);case "action":return canContinue(a.body);case "group":return !a.attributes.some(x=>x.kind==="activityFinal")&&canContinue(a.body);case ">>":return a.items.every(canContinue);case "alt":return a.items.some(canContinue);case "par":case "fork":return a.items.every(canContinue);case "raise":return false;default:return true;}}
+ function build(a,next,ctx={}){
+ switch(a.kind){
+ case "end":if(a.value==="C"||a.value==="©")return next;return node(a.value==="0"?"flowFinal":"activityFinal","",ctx);
+ case "action":{const d=Object.hasOwn(definitions,a.id)?definitions[a.id]:{};const meta=typeof d==="string"?{label:d}:d||{};const type=meta.type||"action";if(!["action","call","accept","send","object","centralBuffer","dataStore"].includes(type))throw Error("Unknown interaction type "+type);
+ const lane=meta.lane??ctx.lane;if(lane&&!lanes.includes(lane))lanes.push(lane);
+ const n=node(type,String(meta.label??a.id),{...ctx,lane},{pins:meta.pins||[]});edge(n,build(a.body,next,ctx));return n;}
+ case "ref":{const n=node("call",a.label,ctx);edge(n,next);return n;}
+ case "raise":return node("raise",a.label,ctx);
+ case "join":{const n=node("join","",ctx,{condition:a.condition});edge(n,next);return n;}
+ case "group":{let c={...ctx},end=next;for(const x of a.attributes){if(x.kind==="swimlanes"){if(x.dimension||x.names.includes("object"))throw Error("Named dimensions and object partitions require positioned JSON");for(const n of x.names)if(!lanes.includes(n))lanes.push(n);}
+ if(x.kind==="inlane"){if(x.dimension||x.names.length!==1)throw Error("Only one flat lane per group is supported");c.lane=x.names[0];if(!lanes.includes(c.lane))lanes.push(c.lane);}
+ if(x.kind==="notinlane"){if(x.dimension)throw Error("Named lane dimensions require JSON");c.excluded=x.names;if(c.lane&&x.names.includes(c.lane))c.lane=null;}
+ if(x.kind==="activityFinal")end=node("activityFinal","",c);}
+ return build(a.body,end,c);}
+ case ">>":{let target=next;for(let j=a.items.length-1;j>=0;j--){if(j<a.items.length-1&&!canContinue(a.items[j])){warnings.push("Unreachable sequential suffix after terminating process");}target=build(a.items[j],target,ctx);}return target;}
+ case "alt":{const n=node("decision","",ctx);const continuing=a.items.filter(canContinue).length;let target=next;if(continuing>1&&next){target=node("merge","",ctx);edge(target,next);}a.items.forEach((b,j)=>{const dest=build(b,target,ctx);if(!dest)throw Error("Alternative with empty continuation needs a following action or final");edge(n,dest,a.guards[j]?"["+a.guards[j]+"]":"");});return n;}
+ case "par":case "fork":{const n=node("fork","",ctx);let target=next;const all=a.items.every(canContinue);
+ if(a.kind==="par"&&next&&all&&get(next)?.type!=="join"){target=node("join","",ctx);edge(target,next);}
+ if(next&&(!all||a.kind==="fork")&&get(target)?.type!=="join"&&a.items.some(canContinue))throw Error("Concurrent continuation needs an explicit join (or a structured par with all branches continuing)");
+ for(const b of a.items){const dest=build(b,target,ctx);if(!dest)throw Error("Empty concurrent branch requires a join or a final");edge(n,dest);}return n;}
+ case "loop":{const merge=node("merge","",ctx),decision=node("decision","",ctx);edge(merge,decision);const out=next||node("flowFinal","",ctx);const condition=a.condition||"repeat";const body=build(a.body,merge,ctx);edge(decision,body,"["+condition+"]");edge(decision,out,"[else]");if(a.bounds)warnings.push("Loop bounds "+a.bounds+" displayed as a constraint; iteration counts are not executed.");get(decision).condition=a.bounds?"{loop "+a.bounds+"}":"";return merge;}
+ default:throw Error("Unknown expression "+a.kind);
+ }}
+ const initial=node("initial"),entry=build(ast,null);edge(initial,entry);
+ // Remove unreachable nodes (e.g. suffix after a terminating branch).
+ const seen=new Set(),visit=id=>{if(seen.has(id))return;seen.add(id);for(const e of edges)if(e.from===id)visit(e.to);};visit(initial);
+ const ns=nodes.filter(n=>seen.has(n.id)),es=edges.filter(e=>seen.has(e.from)&&seen.has(e.to));
+ // Classify cycle-closing edges for ranking.
+ const active=new Set(),done=new Set();function dfs(id){active.add(id);for(const e of es.filter(e=>e.from===id)){if(active.has(e.to))e.back=true;else if(!done.has(e.to))dfs(e.to);}active.delete(id);done.add(id);}dfs(initial);
+ return {nodes:ns,edges:es,lanes,warnings};
+}
+function layout(g){
+ const {nodes,edges}=g,byId=new Map(nodes.map(n=>[n.id,n])),rank=new Map(nodes.map(n=>[n.id,0])),ind=new Map(nodes.map(n=>[n.id,0]));
+ for(const e of edges)if(!e.back)ind.set(e.to,ind.get(e.to)+1);
+ const q=nodes.filter(n=>!ind.get(n.id)).map(n=>n.id);
+ while(q.length){const id=q.shift();for(const e of edges)if(e.from===id&&!e.back){rank.set(e.to,Math.max(rank.get(e.to),rank.get(id)+1));ind.set(e.to,ind.get(e.to)-1);if(!ind.get(e.to))q.push(e.to);}}
+ const groups=new Map();for(const n of nodes){const r=rank.get(n.id);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(n);}
+ // Stable left-to-right order: sort by previous layer's predecessor average where possible.
+ const columns=g.lanes?.length?[...g.lanes,...(nodes.some(n=>!n.lane)?["Unassigned"]:[])]:[];
+ const laneKey=n=>n.lane||"Unassigned";
+ const laneWidths=columns.map(l=>Math.max(250,...[...groups.values()].map(ns=>ns.filter(n=>laneKey(n)===l).length*230+30)));
+ const width=columns.length?Math.max(500,laneWidths.reduce((a,b)=>a+b,0)+100):Math.max(500,...[...groups.values()].map(ns=>ns.length*230+100));
+ let y=columns.length?120:65;
+ const swimlanes=[];let lx=50;
+ for(let j=0;j<columns.length;j++){swimlanes.push({label:columns[j],x:lx,y:25,w:laneWidths[j],h:0});lx+=laneWidths[j];}
+ for(const [r,ns] of [...groups.entries()].sort((a,b)=>a[0]-b[0])){
+ for(const n of ns){let w=190,h=58;if(["initial","activityFinal","flowFinal"].includes(n.type))w=h=24;else if(["decision","merge"].includes(n.type))w=h=42;else if(["fork","join"].includes(n.type))w=110,h=8;else h=Math.max(58,Math.ceil(Array.from(n.label).length/20)*20+24);n.w=w;n.h=h;}
+ const rh=Math.max(...ns.map(n=>n.h));
+ const place=(arr,left,total)=>{arr.forEach((n,i)=>{n.x=left+total*(i+.5)/arr.length;n.y=y+rh/2;});};
+ if(columns.length)for(const l of swimlanes)place(ns.filter(n=>laneKey(n)===l.label),l.x,l.w);else place(ns,50,width-100);
+ y+=rh+86;
+ }
+ const height=Math.max(220,y-35);for(const l of swimlanes)l.h=height-50;
+ // Spread the fork/join endpoints across the bar; use simple orthogonal routes.
+ const ports=new Map();for(const n of nodes){for(const dir of ["from","to"]){const arr=edges.filter(e=>e[dir]===n.id&&!e.back).sort((a,b)=>byId.get(a[dir==="from"?"to":"from"]).x-byId.get(b[dir==="from"?"to":"from"]).x);arr.forEach((e,i)=>{if(["fork","join"].includes(n.type))ports.set(e[dir]+":"+dir+":"+edges.indexOf(e),n.x+(i-(arr.length-1)/2)*Math.min(26,(n.w-12)/Math.max(1,arr.length-1)));});}}
+ let backNo=0;
+ for(const [i,e] of edges.entries()){const a=byId.get(e.from),b=byId.get(e.to);const ax=ports.get(a.id+":from:"+i)??a.x,bx=ports.get(b.id+":to:"+i)??b.x;
+ if(e.back){const x=30-(backNo++%3)*8;e.points=[[a.x-a.w/2,a.y],[x,a.y],[x,b.y],[b.x-b.w/2,b.y]];e.labelAt=[x+8,(a.y+b.y)/2];}
+ else{const ay=a.y+a.h/2,by=b.y-b.h/2,mid=ay+(by-ay)*.48;e.points=Math.abs(ax-bx)<.5?[[ax,ay],[bx,by]]:[[ax,ay],[ax,mid],[bx,mid],[bx,by]];e.labelAt=[(ax+bx)/2+8,Math.abs(ax-bx)<.5?(ay+by)/2-6:mid-9];}}
+ return {...g,width,height,swimlanes};
+}
+root.ActivityPA={parse,graph,layout,compile:(s,d)=>layout(graph(parse(s),d))};
+})(typeof globalThis!=="undefined"?globalThis:window);
