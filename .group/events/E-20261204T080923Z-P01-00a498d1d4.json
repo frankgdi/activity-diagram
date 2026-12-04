@@ -1,0 +1,42 @@
+{
+  "protocol_version": "0.1",
+  "event_id": "E-20261204T080923Z-P01-00a498d1d4",
+  "event_type": "change_published",
+  "group_id": "H",
+  "person_id": "P01",
+  "created_at": "2026-12-04T08:09:23.104026Z",
+  "related_events": [],
+  "change_id": "C-P01-2580e1eb2e",
+  "branch": "people/P01/renderer",
+  "commit": "e1d377da1cca0d0234959a4a5fd1d61daeee6289",
+  "summary": "Install the official groupctl 0.3.3 Codex skill and collaboration instructions for Group H.",
+  "base_commit": "fc25802aba2344b535d82962e30c45e666883f43",
+  "files_changed": [
+    ".agents/skills/group-collaboration/SKILL.md",
+    ".agents/skills/group-collaboration/references/commands.md",
+    "AGENTS.md",
+    "AGENT_COLLABORATION.md"
+  ],
+  "interface_changes": [],
+  "tests_run": [
+    "[\"node\", \"tests.js\"]"
+  ],
+  "known_issues": [],
+  "proposed_for_integration": true,
+  "validation": {
+    "automated_result": "pass",
+    "results": [
+      {
+        "argv": [
+          "node",
+          "tests.js"
+        ],
+        "exit_code": 0,
+        "stdout": "All parser/graph/layout smoke tests passed.\nV2 tests passed.\nV3 regression tests passed.\nV4 regression tests passed.\nV5 regression tests passed.\nV6 regression tests passed.\nV7 loop routing regression passed.\n",
+        "stderr": "",
+        "counts": null,
+        "evidence_state": "pass"
+      }
+    ]
+  }
+}
